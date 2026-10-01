@@ -28,7 +28,15 @@ A32Unicorn<TestEnvironment>::A32Unicorn(TestEnvironment& testenv)
         : testenv{testenv} {
     constexpr uc_mode open_mode = std::is_same_v<TestEnvironment, ArmTestEnv> ? UC_MODE_ARM : UC_MODE_THUMB;
 
+    static_assert(std::is_same_v<decltype(&UnmappedMemoryHook), uc_cb_eventmem_t>);
+    static_assert(std::is_same_v<decltype(&MemoryWriteHook), uc_cb_hookmem_t>);
+
     CHECKED(uc_open(UC_ARCH_ARM, open_mode, &uc));
+    // Match the ARMv8 instruction set used by the native fuzz configuration.
+    CHECKED(uc_ctl_set_cpu_model(uc, UC_CPU_ARM_MAX));
+    // The fixtures populate user/system registers before setting CPSR.
+    const u32 initial_cpsr = 0x10;
+    CHECKED(uc_reg_write(uc, UC_ARM_REG_CPSR, &initial_cpsr));
     CHECKED(uc_hook_add(uc, &intr_hook, UC_HOOK_INTR, (void*)InterruptHook, this, BEGIN_ADDRESS, END_ADDRESS));
     CHECKED(uc_hook_add(uc, &mem_invalid_hook, UC_HOOK_MEM_INVALID, (void*)UnmappedMemoryHook, this, BEGIN_ADDRESS, END_ADDRESS));
     CHECKED(uc_hook_add(uc, &mem_write_prot_hook, UC_HOOK_MEM_WRITE, (void*)MemoryWriteHook, this, BEGIN_ADDRESS, END_ADDRESS));
@@ -279,7 +287,8 @@ void A32Unicorn<TestEnvironment>::InterruptHook(uc_engine* /*uc*/, u32 int_numbe
 }
 
 template<class TestEnvironment>
-bool A32Unicorn<TestEnvironment>::UnmappedMemoryHook(uc_engine* uc, uc_mem_type /*type*/, u32 start_address, int size, u64 /*value*/, void* user_data) {
+bool A32Unicorn<TestEnvironment>::UnmappedMemoryHook(uc_engine* uc, uc_mem_type /*type*/, u64 address, int size, s64 /*value*/, void* user_data) {
+    const u32 start_address = static_cast<u32>(address);
     auto* this_ = static_cast<A32Unicorn*>(user_data);
 
     const auto generate_page = [&](u32 base_address) {
@@ -287,9 +296,9 @@ bool A32Unicorn<TestEnvironment>::UnmappedMemoryHook(uc_engine* uc, uc_mem_type 
 
         const u32 permissions = [&]() -> u32 {
             if (base_address < this_->testenv.code_mem.size() * sizeof(typename TestEnvironment::InstructionType)) {
-                return UC_PROT_READ | UC_PROT_EXEC;
+                return UC_PROT_READ | UC_PROT_WRITE | UC_PROT_EXEC;
             }
-            return UC_PROT_READ;
+            return UC_PROT_READ | UC_PROT_WRITE;
         }();
 
         auto page = std::make_unique<Page>();
@@ -324,7 +333,8 @@ bool A32Unicorn<TestEnvironment>::UnmappedMemoryHook(uc_engine* uc, uc_mem_type 
 }
 
 template<class TestEnvironment>
-bool A32Unicorn<TestEnvironment>::MemoryWriteHook(uc_engine* /*uc*/, uc_mem_type /*type*/, u32 start_address, int size, u64 value, void* user_data) {
+void A32Unicorn<TestEnvironment>::MemoryWriteHook(uc_engine* /*uc*/, uc_mem_type /*type*/, u64 address, int size, s64 value, void* user_data) {
+    const u32 start_address = static_cast<u32>(address);
     auto* this_ = static_cast<A32Unicorn*>(user_data);
 
     switch (size) {
@@ -344,7 +354,7 @@ bool A32Unicorn<TestEnvironment>::MemoryWriteHook(uc_engine* /*uc*/, uc_mem_type
         UNREACHABLE();
     }
 
-    return true;
+    return;
 }
 
 template class A32Unicorn<ArmTestEnv>;
