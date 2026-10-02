@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <tuple>
 #include <type_traits>
@@ -644,6 +646,30 @@ TEST_CASE("A32: Test thumb IT instruction", "[thumb]") {
     A32Unicorn<ThumbTestEnv>::RegisterArray regs;
     A32Unicorn<ThumbTestEnv>::ExtRegArray ext_reg;
     std::vector<u16> instructions;
+
+    if (const char* replay_path = std::getenv("DYNARMIC_THUMB_IT_REPLAY")) {
+        std::ifstream replay{replay_path};
+        REQUIRE(static_cast<bool>(replay));
+
+        u32 cpsr;
+        u32 fpcr;
+        size_t ticks_left;
+        size_t instruction_count;
+        replay >> std::hex >> cpsr >> fpcr >> ticks_left >> instruction_count;
+        REQUIRE(static_cast<bool>(replay));
+        REQUIRE(instruction_count > 0);
+        REQUIRE(instruction_count <= 256);
+
+        instructions.resize(instruction_count);
+        for (u32& reg : regs) replay >> reg;
+        for (u32& reg : ext_reg) replay >> reg;
+        for (u16& instruction : instructions) replay >> instruction;
+        REQUIRE(static_cast<bool>(replay));
+
+        RunTestInstance(jit, uni, jit_env, uni_env, regs, ext_reg, instructions, cpsr, fpcr,
+                        ticks_left);
+        return;
+    }
 
     for (size_t iteration = 0; iteration < 100000; ++iteration) {
         std::generate(regs.begin(), regs.end(), [] { return RandInt<u32>(0, ~u32(0)); });
