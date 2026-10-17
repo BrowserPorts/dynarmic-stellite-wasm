@@ -360,7 +360,8 @@ static void RunTestInstance(Dynarmic::A32::Jit& jit,
     jit_env.ticks_left = ticks_left;
     jit.Run();
 
-    uni_env.ticks_left = instructions.size();  // Unicorn counts thumb instructions weirdly.
+    // Match the JIT instruction budget; 32-bit Thumb instructions occupy two halfwords.
+    uni_env.ticks_left = ticks_left;
     uni.Run();
 
     SCOPE_FAIL {
