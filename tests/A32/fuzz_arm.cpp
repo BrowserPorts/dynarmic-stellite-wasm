@@ -357,16 +357,12 @@ static void RunTestInstance(Dynarmic::A32::Jit& jit,
     uni.SetCpsr(cpsr);
     uni.ClearPageCache();
 
-    jit_env.ticks_left = ticks_left;
-    jit.Run();
-
-    // Match the JIT instruction budget; 32-bit Thumb instructions occupy two halfwords.
-    uni_env.ticks_left = ticks_left;
-    uni.Run();
-
     SCOPE_FAIL {
         fmt::print("Instruction Listing:\n");
         fmt::print("{}\n", Common::DisassembleAArch32(std::is_same_v<TestEnv, ThumbTestEnv>, initial_pc, (const u8*)instructions.data(), instructions.size() * sizeof(instructions[0])));
+        fmt::print("Instruction words:");
+        for (const auto instruction : instructions) fmt::print(" {:x}", instruction);
+        fmt::print("\nInstruction budget: {:x}\n", ticks_left);
 
         fmt::print("Initial register listing:\n");
         for (size_t i = 0; i < regs.size(); ++i) {
@@ -417,14 +413,23 @@ static void RunTestInstance(Dynarmic::A32::Jit& jit,
         }
         fmt::print("\n");
 
+#if defined(__x86_64__) || defined(_M_X64)
         fmt::print("x86_64:\n");
         jit.DumpDisassembly();
+#endif
 
         fmt::print("Interrupts:\n");
         for (const auto& i : uni_env.interrupts) {
             std::puts(i.c_str());
         }
     };
+
+    jit_env.ticks_left = ticks_left;
+    jit.Run();
+
+    // Match the JIT instruction budget; 32-bit Thumb instructions occupy two halfwords.
+    uni_env.ticks_left = ticks_left;
+    uni.Run();
 
     REQUIRE(uni_env.code_mem_modified_by_guest == jit_env.code_mem_modified_by_guest);
     if (uni_env.code_mem_modified_by_guest) {
