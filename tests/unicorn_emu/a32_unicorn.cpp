@@ -52,10 +52,10 @@ A32Unicorn<TestEnvironment>::~A32Unicorn() {
 
 template<class TestEnvironment>
 void A32Unicorn<TestEnvironment>::Run() {
-    // Thumb execution mode requires the LSB to be set to 1.
-    constexpr u64 pc_mask = std::is_same_v<TestEnvironment, ArmTestEnv> ? 0 : 1;
     while (testenv.ticks_left > 0) {
-        const u32 pc = GetPC() | pc_mask;
+        // Branches can change instruction sets within one reference run.
+        const bool thumb = mcl::bit::get_bit<5>(GetCpsr());
+        const u32 pc = GetPC() | (thumb ? 1U : 0U);
         if (!testenv.IsInCodeMem(pc)) {
             return;
         }
